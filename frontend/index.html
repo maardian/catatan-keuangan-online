@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Catatan Keuangan Online</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+body { font-family: Arial; padding: 10px; background: #f2f2f2; }
+.card { background:white; padding:15px; margin-bottom:10px; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.1);}
+input, select, button { padding:8px; margin:4px 0; width:100%; box-sizing:border-box; }
+table { width:100%; border-collapse: collapse; }
+th, td { padding:8px; border:1px solid #ddd; text-align:left; }
+#motivationDashboard { color:green; font-weight:bold; margin-bottom:10px;}
+</style>
+</head>
+<body>
+
+<!-- Login -->
+<div id="loginCard" class="card">
+  <h2>Login</h2>
+  <input type="text" id="username" placeholder="Username">
+  <input type="password" id="password" placeholder="Password">
+  <button id="btnLogin">Login</button>
+  <p id="loginMsg" style="color:red;"></p>
+</div>
+
+<!-- Dashboard -->
+<div id="app" hidden>
+
+  <!-- Motivasi berjalan -->
+  <div id="motivationDashboard"></div>
+
+  <p>Halo, <span id="labelUser"></span> (<span id="labelRole"></span>)</p>
+  <button id="btnLogout">Logout</button>
+
+  <!-- Saldo -->
+  <div class="card">
+    <h3>Saldo</h3>
+    <p>User: <span id="userSaldo"></span></p>
+    <p>Total: <span id="totalSaldo"></span></p>
+  </div>
+
+  <!-- Admin Tambah User -->
+  <div class="card" id="adminAddUser" hidden>
+    <h3>Tambah User Baru (Admin)</h3>
+    <input type="text" id="newUsername" placeholder="Username">
+    <input type="password" id="newPassword" placeholder="Password">
+    <select id="newRole">
+      <option value="user">User</option>
+      <option value="admin">Admin</option>
+    </select>
+    <button id="btnAddUser">Tambah User</button>
+  </div>
+
+  <!-- Input Transaksi -->
+  <div class="card">
+    <h3>Input Transaksi</h3>
+    <input type="text" id="txtKet" placeholder="Keterangan">
+    <input type="date" id="txtTanggal">
+    <select id="selTipe">
+      <option value="masuk">Masuk</option>
+      <option value="keluar">Keluar</option>
+    </select>
+    <input type="number" id="txtJumlah" placeholder="Jumlah">
+    <button id="btnAdd">Tambah</button>
+  </div>
+
+  <!-- Riwayat Transaksi -->
+  <div class="card">
+    <h3>Riwayat (Semua User)</h3>
+    <table>
+      <thead>
+        <tr>
+          <th>Tanggal</th>
+          <th>Keterangan</th>
+          <th>Tipe</th>
+          <th>Jumlah</th>
+          <th>User</th>
+          <th>Hapus</th>
+        </tr>
+      </thead>
+      <tbody id="tblBody"></tbody>
+    </table>
+    <button id="btnExport">Export Excel</button>
+  </div>
+
+</div>
+
+<script>
+const API_URL = 'http://localhost:3000'; // ganti ke backend online nanti
+let currentUser = null;
+let motivationInterval = null;
+
+// Motivasi random
+const motivations = [
+  "Hemat hari ini, kaya besok!",
+  "Jangan boros, nabung itu keren!",
+  "Setiap rupiah penting 💰",
+  "Kontrol pengeluaranmu!",
+  "Kamu bisa mengatur keuanganmu!"
+];
+
+function getRandomMotivation(name){
+  const msg = motivations[Math.floor(Math.random()*motivations.length)];
+  return `${name}, ${msg}`;
+}
+
+function startMotivation(){
+  if(motivationInterval) clearInterval(motivationInterval);
+  motivationInterval = setInterval(()=>{
+    document.getElementById('motivationDashboard').innerText = getRandomMotivation(currentUser.username);
+  },5000);
+}
+
+// Login
+document.getElementById('btnLogin').addEventListener('click', async ()=>{
+  const username = document.getElementById('username').value;
+  const password = document.getElementById('password').value;
+  if(!username || !password){
+    document.getElementById('loginMsg').innerText="Username & Password wajib diisi!";
+    return;
+  }
+  try{
+    const res = await fetch(`${API_URL}/login`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username,password})
+    });
+    const data = await res.json();
+    if(data.success){
+      currentUser = data.user;
+      document.getElementById('loginCard').hidden = true;
+      document.getElementById('app').hidden = false;
+      document.getElementById('labelUser').innerText = currentUser.username;
+      document.getElementById('labelRole').innerText = currentUser.role;
+      if(currentUser.role==='admin') document.getElementById('adminAddUser').hidden=false;
+      startMotivation();
+      loadTransactions();
+      loadSaldo();
+    }else{
+      document.getElementById('loginMsg').innerText=data.msg;
+    }
+  }catch(err){ console.log(err); document.getElementById('loginMsg').innerText="Error backend!";}
+});
+
+// Logout
+document.getElementById('btnLogout').addEventListener('click',()=>{
+  currentUser=null;
+  clearInterval(motivationInterval);
+  document.getElementById('loginCard').hidden=false;
+  document.getElementById('app').hidden=true;
+});
+
+// Tambah user (admin)
+document.getElementById('btnAddUser')?.addEventListener('click', async ()=>{
+  const newUsername = document.getElementById('newUsername').value;
+  const newPassword = document.getElementById('newPassword').value;
+  const newRole = document.getElementById('newRole').value;
+  if(!newUsername || !newPassword){ alert("Username & Password wajib diisi"); return; }
+  try{
+    const res = await fetch(`${API_URL}/users`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({username:newUsername,password:newPassword,role:newRole})
+    });
+    const data = await res.json();
+    alert(data.msg);
+  }catch(err){ console.log(err); }
+});
+
+// Input transaksi
+document.getElementById('btnAdd').addEventListener('click', async ()=>{
+  const keterangan = document.getElementById('txtKet').value;
+  const tanggal = document.getElementById('txtTanggal').value;
+  const tipe = document.getElementById('selTipe').value;
+  const jumlah = parseInt(document.getElementById('txtJumlah').value);
+  if(!keterangan||!tanggal||!jumlah){ alert("Keterangan, Tanggal & Jumlah wajib diisi"); return; }
+  try{
+    const res = await fetch(`${API_URL}/transactions`,{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({keterangan,tanggal,tipe,jumlah,user_id:currentUser.id})
+    });
+    const data = await res.json();
+    alert(data.msg);
+    loadTransactions();
+    loadSaldo();
+  }catch(err){ console.log(err); }
+});
+
+// Load transaksi
+async function loadTransactions(){
+  try{
+    const res = await fetch(`${API_URL}/transactions`);
+    const data = await res.json();
+    const tbody = document.getElementById('tblBody');
+    tbody.innerHTML='';
+    data.forEach(tx=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML=`
+        <td>${tx.tanggal}</td>
+        <td>${tx.keterangan}</td>
+        <td>${tx.tipe}</td>
+        <td>${tx.jumlah}</td>
+        <td>${tx.username}</td>
+        <td>${currentUser.role==='admin'?`<button onclick="deleteTx(${tx.id})">Hapus</button>`:''}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }catch(err){ console.log(err); }
+}
+
+// Hapus transaksi
+async function deleteTx(id){
+  if(!confirm("Yakin hapus transaksi?")) return;
+  try{
+    const res = await fetch(`${API_URL}/transactions/${id}`,{method:'DELETE'});
+    const data = await res.json();
+    alert(data.msg);
+    loadTransactions();
+    loadSaldo();
+  }catch(err){ console.log(err); }
+}
+
+// Load saldo
+async function loadSaldo(){
+  try{
+    const res = await fetch(`${API_URL}/saldo`);
+    const data = await res.json();
+    const userSaldo = data.users.find(u=>u.id===currentUser.id)?.saldo || 0;
+    document.getElementById('userSaldo').innerText=userSaldo;
+    document.getElementById('totalSaldo').innerText=data.total;
+  }catch(err){ console.log(err); }
+}
+
+// Export Excel
+document.getElementById('btnExport').addEventListener('click', async ()=>{
+  try{
+    const res = await fetch(`${API_URL}/transactions`);
+    const data = await res.json();
+    const wb = XLSX.utils.book_new();
+    const wsData=[["Tanggal","Keterangan","Tipe","Jumlah","User"]];
+    data.forEach(tx=>wsData.push([tx.tanggal,tx.keterangan,tx.tipe,tx.jumlah,tx.username]));
+    const ws = XLSX.utils.aoa_to_sheet(wsData);
+    XLSX.utils.book_append_sheet(wb, ws, "Transaksi");
+    XLSX.writeFile(wb,"transaksi.xlsx");
+  }catch
